@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Распознавание лиц одногруппников прямо в браузере">
+  <title>FaceID Группа — распознавание одногруппников</title>
+  <link rel="stylesheet" href="css/style.css">
+  <!-- face-api (включает TensorFlow.js). Все вычисления идут локально в браузере -->
+  <script defer src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/dist/face-api.js"></script>
+  <script defer src="js/db.js"></script>
+  <script defer src="js/face-engine.js"></script>
+  <script defer src="js/app.js"></script>
+</head>
+<body>
+  <!-- Экран загрузки моделей -->
+  <div id="loader" class="loader">
+    <div class="loader__box">
+      <div class="spinner" id="loaderSpinner"></div>
+      <h2>FaceID Группа</h2>
+      <p id="loaderText">Загрузка библиотеки…</p>
+    </div>
+  </div>
+
+  <header class="header">
+    <div class="header__brand">
+      <span class="logo">◉</span>
+      <div>
+        <h1>FaceID Группа</h1>
+        <small>Распознавание лиц одногруппников</small>
+      </div>
+    </div>
+    <div class="header__status">
+      <span class="pill" id="studentsCount">0 студентов</span>
+      <span class="pill pill--muted" id="backendInfo">модели не загружены</span>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-tab="camera" role="tab">📷 Камера</button>
+    <button class="tab" data-tab="group" role="tab">👥 Группа</button>
+    <button class="tab" data-tab="photo" role="tab">🖼 Фото</button>
+    <button class="tab" data-tab="settings" role="tab">⚙ Настройки</button>
+  </nav>
+
+  <main class="container">
+    <!-- ======================= КАМЕРА ======================= -->
+    <section class="panel active" id="tab-camera">
+      <div class="grid grid--camera">
+        <div class="card">
+          <div class="card__head">
+            <h2>Распознавание в реальном времени</h2>
+            <div class="btn-row">
+              <button class="btn btn--primary" id="liveStart">▶ Запустить</button>
+              <button class="btn" id="liveStop" disabled>■ Остановить</button>
+            </div>
+          </div>
+          <div class="video-wrap" id="liveWrap">
+            <video id="liveVideo" class="mirror" autoplay muted playsinline></video>
+            <canvas id="liveCanvas" class="overlay"></canvas>
+            <div class="video-placeholder" id="livePlaceholder">Камера выключена</div>
+          </div>
+          <div class="stats">
+            <span>FPS: <b id="statFps">0</b></span>
+            <span>Детекция: <b id="statMs">0</b> мс</span>
+            <span>Лиц в кадре: <b id="statFaces">0</b></span>
+            <span>Тензоров: <b id="statTensors">0</b></span>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card__head">
+            <h2>Присутствуют <span class="muted" id="attendanceCount">0 / 0</span></h2>
+          </div>
+          <ul class="attendance" id="attendanceList">
+            <li class="empty">Пока никого не распознано</li>
+          </ul>
+          <div class="btn-row">
+            <button class="btn" id="attendanceExport">⬇ Экспорт CSV</button>
+            <button class="btn btn--ghost" id="attendanceReset">Сбросить</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================= ГРУППА ======================= -->
+    <section class="panel" id="tab-group">
+      <div class="grid grid--group">
+        <div class="card">
+          <h2>Добавить одногруппника</h2>
+          <label class="field">
+            <span>Имя и фамилия</span>
+            <input type="text" id="regName" maxlength="60" placeholder="Например: Иван Петров" autocomplete="off">
+          </label>
+
+          <div class="btn-row">
+            <label class="btn">
+              📁 Загрузить фото
+              <input type="file" id="regFiles" accept="image/*" multiple hidden>
+            </label>
+            <button class="btn" id="regCamToggle">📷 Снять с камеры</button>
+          </div>
+
+          <div class="reg-camera" id="regCamBox" hidden>
+            <div class="video-wrap">
+              <video id="regVideo" class="mirror" autoplay muted playsinline></video>
+            </div>
+            <button class="btn btn--primary" id="regSnap">📸 Сделать снимок</button>
+          </div>
+
+          <p class="hint">Совет: 3–5 фото с разных ракурсов при хорошем освещении дают лучшую точность.
+            На каждом фото должно быть лицо только этого человека.</p>
+
+          <div class="thumbs" id="regThumbs"></div>
+
+          <button class="btn btn--primary btn--wide" id="regSave">💾 Сохранить</button>
+        </div>
+
+        <div class="card">
+          <div class="card__head">
+            <h2>Список группы</h2>
+            <div class="btn-row">
+              <button class="btn btn--small" id="dbExport">⬇ Экспорт</button>
+              <label class="btn btn--small">
+                ⬆ Импорт
+                <input type="file" id="dbImport" accept="application/json,.json" hidden>
+              </label>
+              <button class="btn btn--small btn--danger" id="dbClear">Очистить</button>
+            </div>
+          </div>
+          <input type="search" id="studentSearch" class="search" placeholder="Поиск по имени…">
+          <ul class="students" id="studentList"></ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================= ФОТО ======================= -->
+    <section class="panel" id="tab-photo">
+      <div class="card">
+        <div class="card__head">
+          <h2>Распознать по фотографии</h2>
+          <label class="btn btn--primary">
+            📁 Выбрать фото
+            <input type="file" id="photoInput" accept="image/*" hidden>
+          </label>
+        </div>
+        <div class="dropzone" id="photoDrop">
+          <canvas id="photoCanvas" hidden></canvas>
+          <p id="photoHint">Перетащите сюда групповое фото или нажмите «Выбрать фото»</p>
+        </div>
+        <ul class="photo-results" id="photoResults"></ul>
+      </div>
+    </section>
+
+    <!-- ======================= НАСТРОЙКИ ======================= -->
+    <section class="panel" id="tab-settings">
+      <div class="card settings">
+        <h2>Настройки распознавания</h2>
+
+        <label class="field">
+          <span>Порог совпадения: <b id="thresholdValue">0.50</b></span>
+          <input type="range" id="threshold" min="0.30" max="0.70" step="0.01">
+          <small>Меньше — строже (меньше ложных совпадений), больше — мягче. Рекомендуется 0.45–0.55.</small>
+        </label>
+
+        <label class="field">
+          <span>Размер входа детектора (камера)</span>
+          <select id="inputSize">
+            <option value="160">160 — максимальная скорость</option>
+            <option value="224">224 — быстро</option>
+            <option value="320">320 — баланс (рекомендуется)</option>
+            <option value="416">416 — точнее, медленнее</option>
+            <option value="512">512 — дальние лица</option>
+          </select>
+        </label>
+
+        <label class="field">
+          <span>Кадров подряд для отметки присутствия: <b id="minHitsValue">3</b></span>
+          <input type="range" id="minHits" min="1" max="10" step="1">
+          <small>Защищает от случайных ложных срабатываний.</small>
+        </label>
+
+        <button class="btn" id="settingsReset">Сбросить настройки</button>
+
+        <hr>
+        <h3>О приложении</h3>
+        <p class="hint">Все фотографии и биометрические данные хранятся только в этом браузере (IndexedDB)
+          и никуда не отправляются. Добавляйте людей только с их согласия.</p>
+      </div>
+    </section>
+  </main>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+</body>
+</html>
